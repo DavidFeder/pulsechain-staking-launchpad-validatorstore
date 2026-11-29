@@ -6,8 +6,10 @@ Built with ❤️ for people who bought validator hardware from ValidatorStore.c
 
 ---
 
-### Latest Release: v1.2.4
+### Latest Release: v1.2.5
 
+- Stake checks use the official beacon at `rpc-beacon.pulsechain.com`. Wallet, receipts, and deposit history use `rpc.pulsechain.com`.
+- Transaction and validator links open [Otterscan](https://otter.pulsechain.com).
 - Deposits let your wallet set the gas price, so the transaction can be included at the current PulseChain fee.
 - After a deposit is sent, that validator stays locked until the transaction is confirmed. Sending another one takes an extra confirmation.
 - Each validator shows where withdrawals go. A deposit is sent only while the wallet is on PulseChain.
@@ -69,7 +71,7 @@ docker run -d -p 8080:80 ghcr.io/davidfeder/pulsechain-staking-launchpad-validat
 Then open **http://localhost:8080** in your browser.
 
 - The container runs nginx and serves the app on port 80 internally. Change the host port (left side of the mapping) if 8080 is already in use on your machine.
-- To run a specific version, replace `latest` with the version tag (for example `v1.2.4`).
+- To run a specific version, replace `latest` with the version tag (for example `v1.2.5`).
 
 ---
 

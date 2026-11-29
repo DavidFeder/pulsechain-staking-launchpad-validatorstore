@@ -76,7 +76,7 @@
 
   <script>
     // === APP VERSION ===
-    const APP_VERSION = "1.2.4";
+    const APP_VERSION = "1.2.5";
 
     // === DEBUG & STARTUP ===
     console.log(`=== PulseChain Staking — v${APP_VERSION} ===`);
@@ -122,24 +122,26 @@
 
     // === RPC CONFIG ===
     // Execution endpoints: wallet network, receipt polling, deposit logs.
+    // The official execution RPC is first. The first successful log response
+    // is kept, so a host that answers with an empty list must not lead this list.
     const EXECUTION_RPCS = [
-      "https://rpc-pulsechain.g4mm4.io",
-      "https://pulsechain-rpc.publicnode.com",
       "https://rpc.pulsechain.com",
-      "https://rpc.gigatheminter.com"
+      "https://pulsechain-rpc.publicnode.com"
     ];
 
-    // Beacon endpoints only. An execution RPC that returns an empty HTTP 200
-    // for these paths must not be added here — that answer is not a validator
-    // lookup. Append another synced beacon API to require agreement before a
+    // Beacon endpoints only. The execution RPC answers these paths with an
+    // empty HTTP 200, which is not a validator lookup, so it must not be added
+    // here. Append another synced beacon API to require agreement before a
     // key is marked ready.
     const BEACON_ENDPOINTS = [
-      "https://rpc-pulsechain.g4mm4.io/beacon-api"
+      "https://rpc-beacon.pulsechain.com"
     ];
 
     const BEACON_DISPLAY_NAMES = {
-      "https://rpc-pulsechain.g4mm4.io/beacon-api": "g4mm4"
+      "https://rpc-beacon.pulsechain.com": "pulsechain.com"
     };
+
+    const EXPLORER_URL = "https://otter.pulsechain.com";
 
     const DEPOSIT_CONTRACT = "0x3693693693693693693693693693693693693693";
     const DEPOSIT_LOOKBACK_SECONDS = 24 * 60 * 60;
@@ -181,7 +183,7 @@
                 chainName: 'PulseChain',
                 nativeCurrency: { name: 'Pulse', symbol: 'PLS', decimals: 18 },
                 rpcUrls: EXECUTION_RPCS,
-                blockExplorerUrls: ['https://otter-pulsechain.g4mm4.io/']
+                blockExplorerUrls: [EXPLORER_URL]
               }]
             });
             await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: targetChainId }] });
@@ -467,7 +469,7 @@
       if (isTxHash(hash)) {
         span.textContent = "Waiting for confirmation. ";
         const link = document.createElement("a");
-        link.href = `https://otter-pulsechain.g4mm4.io/tx/${hash}`;
+        link.href = `${EXPLORER_URL}/tx/${hash}`;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.className = "underline";
@@ -626,9 +628,9 @@
         const checkBtn = document.createElement("button");
         checkBtn.type = "button";
         checkBtn.className = "text-xs px-3 py-1 border border-cyan-700 hover:border-cyan-400 rounded-xl text-cyan-400 hover:bg-cyan-950 transition";
-        checkBtn.textContent = "Check on g4mm4.io";
+        checkBtn.textContent = "View validator";
         checkBtn.addEventListener("click", () => {
-          if (pubkey) window.open(`https://www.g4mm4.io/validator/${pubkey}`, "_blank", "noopener");
+          if (pubkey) window.open(`${EXPLORER_URL}/validator/${pubkey}`, "_blank", "noopener");
         });
 
         const pkEl = document.createElement("div");
@@ -1065,7 +1067,7 @@
     window.checkValidator = function(pubkey) {
       const normalized = normalizePubkey(pubkey);
       if (!normalized) return;
-      window.open(`https://www.g4mm4.io/validator/${normalized}`, "_blank", "noopener");
+      window.open(`${EXPLORER_URL}/validator/${normalized}`, "_blank", "noopener");
     };
 
     // === ROBUST TX CONFIRMATION (multi-RPC fallback) ===

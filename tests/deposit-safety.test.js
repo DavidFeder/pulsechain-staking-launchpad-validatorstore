@@ -51,7 +51,14 @@ assert.ok(!html.includes("maxPriorityFeePerGas"));
 assert.ok(html.includes('href="app.css"'));
 assert.ok(html.includes("deposit-safety.js"));
 assert.ok(html.includes("gasLimit: 250000"));
-assert.ok(html.includes('APP_VERSION = "1.2.4"'));
+assert.ok(html.includes('APP_VERSION = "1.2.5"'));
+assert.ok(html.includes('"https://rpc.pulsechain.com"'));
+assert.ok(html.indexOf('"https://rpc.pulsechain.com"') < html.indexOf('"https://pulsechain-rpc.publicnode.com"'));
+assert.ok(html.includes('"https://rpc-beacon.pulsechain.com"'));
+assert.ok(html.includes("https://otter.pulsechain.com"));
+assert.ok(!/g4mm4/i.test(html));
+assert.ok(!html.includes("gigatheminter"));
+assert.ok(!html.includes("rpc.pulsechain.com/beacon"));
 assert.ok(html.includes("DepositSafety.PULSE_CHAIN_ID"));
 assert.ok(html.includes("parseEther(DepositSafety.DEPOSIT_VALUE_PLS)"));
 
