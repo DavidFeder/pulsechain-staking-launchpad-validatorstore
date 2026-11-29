@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-11-29
+
+### Fixed
+- Deposit transactions no longer set a gas fee cap. The previous cap was far below the PulseChain base fee, so a wallet that kept it could not get the transaction into a block. The wallet now prices the deposit. The amount stays 32,000,000 PLS.
+
+### Changed
+- A deposit that has been sent stays locked until it is confirmed. If confirmation times out, Check again looks for the receipt. Deposit again asks before sending another 32,000,000 PLS, and it does not send if the first transaction has already confirmed.
+- The page shows where each validator's withdrawals go, and says when that address is not the connected wallet.
+- A deposit is sent only while the wallet is on PulseChain (chain ID 369).
+- The Windows, macOS, and Linux launchers serve the page on this computer only.
+- The stylesheet is part of the app. The page no longer loads Tailwind from a CDN.
+- Deposit data is refused when the pubkey, withdrawal credentials, signature, or deposit data root is missing or the wrong length. The deposit message root is not used in place of the deposit data root.
+
 ## [1.2.3] - 2026-10-28
 
 ### Fixed
@@ -90,7 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for Internet Money Wallet and MetaMask.
 - Completely local operation (no data uploaded to servers).
 
-[Unreleased]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.4...HEAD
+[1.2.4]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.0...v1.2.1

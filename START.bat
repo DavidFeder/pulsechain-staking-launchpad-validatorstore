@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 title PulseChain Validator Staking Launchpad - ValidatorStore.com
 
 echo ======================================================
@@ -17,13 +18,13 @@ echo.
 
 REM Try different Python commands - visible output this time
 echo Trying Python 3...
-python3 -m http.server 5500 --directory . 2>&1 && goto :success
+python3 -m http.server 5500 --bind 127.0.0.1 --directory . 2>&1 && goto :success
 
 echo Trying Python (py)...
-py -m http.server 5500 --directory . 2>&1 && goto :success
+py -m http.server 5500 --bind 127.0.0.1 --directory . 2>&1 && goto :success
 
 echo Trying Python (python)...
-python -m http.server 5500 --directory . 2>&1 && goto :success
+python -m http.server 5500 --bind 127.0.0.1 --directory . 2>&1 && goto :success
 
 echo.
 echo ❌ Python not found on your computer.

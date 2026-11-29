@@ -6,12 +6,12 @@ Built with ❤️ for people who bought validator hardware from ValidatorStore.c
 
 ---
 
-### Latest Release: v1.2.3
+### Latest Release: v1.2.4
 
-- Stake counts stay correct when a beacon lookup fails or is rate-limited. A failed check is no longer treated as ready to deposit.
-- Validator status is checked in batches against a healthy beacon, then against recent deposit history, before a deposit button is enabled.
-- The summary shows ready, already deposited, and not checked. Unverified stakes stay disabled and can be retried.
-- Uploading a file again cancels the previous check, so a late response cannot change the count.
+- Deposits let your wallet set the gas price, so the transaction can be included at the current PulseChain fee.
+- After a deposit is sent, that validator stays locked until the transaction is confirmed. Sending another one takes an extra confirmation.
+- Each validator shows where withdrawals go. A deposit is sent only while the wallet is on PulseChain.
+- The launcher serves the page on this computer only.
 - [Download the latest version →](https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/releases/latest)
 
 ---
@@ -54,7 +54,7 @@ Built with ❤️ for people who bought validator hardware from ValidatorStore.c
 ### Requirements
 - A modern web browser with an extension wallet
 - Internet Money Wallet or MetaMask (tested and supported)
-- Python 3 (the launcher will guide you if it's missing)
+- Python 3.8 or newer (the launcher will guide you if it's missing)
 
 ---
 
@@ -69,7 +69,7 @@ docker run -d -p 8080:80 ghcr.io/davidfeder/pulsechain-staking-launchpad-validat
 Then open **http://localhost:8080** in your browser.
 
 - The container runs nginx and serves the app on port 80 internally. Change the host port (left side of the mapping) if 8080 is already in use on your machine.
-- To run a specific version, replace `latest` with the version tag (for example `v1.2.3`).
+- To run a specific version, replace `latest` with the version tag (for example `v1.2.4`).
 
 ---
 
@@ -78,6 +78,7 @@ Then open **http://localhost:8080** in your browser.
 - Everything runs locally on your computer
 - Your deposit file is never sent anywhere
 - You always sign transactions in your own wallet
+- The launcher accepts connections from this computer only
 
 **Always double-check the deposit contract address** in your wallet before confirming:
 
