@@ -5,6 +5,8 @@ FROM nginx:alpine
 
 # Copy all our project files into nginx's web folder
 COPY index.html /usr/share/nginx/html/
+COPY app.css /usr/share/nginx/html/
+COPY deposit-safety.js /usr/share/nginx/html/
 COPY ethers.umd.min.js /usr/share/nginx/html/
 COPY LogoTransparent.png /usr/share/nginx/html/
 

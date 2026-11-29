@@ -1,0 +1,11 @@
+{
+  "name": "pulsechain-staking-launchpad-validatorstore",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/tailwind.css -o ./app.css --minify",
+    "test": "node tests/deposit-safety.test.js"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.19"
+  }
+}

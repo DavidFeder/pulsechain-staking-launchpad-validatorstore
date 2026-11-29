@@ -29,5 +29,8 @@ desktop.ini
 .env.local
 .env.*.local
 
+# Maintainer tooling
+node_modules/
+
 # Misc
 *.patch

@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PulseChain Validator Staking Launchpad • ValidatorStore</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="app.css">
   <script src="ethers.umd.min.js"></script>
+  <script src="deposit-safety.js"></script>
   <style>body { font-family: system-ui, sans-serif; }</style>
 </head>
 <body class="bg-black text-white min-h-screen">
@@ -16,7 +17,7 @@
     <div class="flex justify-between items-start mb-12">
       <!-- Left side: Logo + RPC status -->
       <div class="flex flex-col">
-        <a href="https://pulsechain.com" target="_blank" class="flex items-center gap-4">
+        <a href="https://pulsechain.com" target="_blank" rel="noopener noreferrer" class="flex items-center gap-4">
           <img src="LogoTransparent.png" alt="PulseChain" class="h-14 w-auto">
         </a>
         <div id="rpcStatus" class="text-[10px] text-gray-400 mt-1"></div>
@@ -68,14 +69,14 @@
   </main>
 
   <footer class="text-center mt-20 text-xs text-gray-500 pb-8">
-    Built for <a href="https://www.validatorstore.com/" target="_blank" class="text-cyan-400 hover:text-cyan-300">ValidatorStore.com</a> • PulseChain Validator Hardware<br>
-    <span class="text-[10px]">Report <a href="https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/issues" target="_blank" class="text-cyan-400 hover:text-cyan-300">Bugs</a></span><br>
+    Built for <a href="https://www.validatorstore.com/" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:text-cyan-300">ValidatorStore.com</a> • PulseChain Validator Hardware<br>
+    <span class="text-[10px]">Report <a href="https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/issues" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:text-cyan-300">Bugs</a></span><br>
     <span id="app-version" class="text-[10px] text-cyan-400"></span>
   </footer>
 
   <script>
     // === APP VERSION ===
-    const APP_VERSION = "1.2.3";
+    const APP_VERSION = "1.2.4";
 
     // === DEBUG & STARTUP ===
     console.log(`=== PulseChain Staking — v${APP_VERSION} ===`);
@@ -114,8 +115,10 @@
     // deposited even when the beacon has not processed them yet.
     const sessionDeposited = new Set();
     const submittedPubkeys = new Set();
+    const pendingTxs = new Map();
     const beaconConfirmed = new Set();
     const recentLogDeposits = new Set();
+    let activeDepositIndex = null;
 
     // === RPC CONFIG ===
     // Execution endpoints: wallet network, receipt polling, deposit logs.
@@ -164,7 +167,7 @@
 
     // === PULSECHAIN NETWORK SETUP ===
     async function ensurePulseChainNetwork() {
-      const targetChainId = '0x171';
+      const targetChainId = DepositSafety.PULSE_CHAIN_ID;
       try {
         await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: targetChainId }] });
         return true;
@@ -197,16 +200,25 @@
         const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
         userAddress = accounts[0];
         if (!(await ensurePulseChainNetwork())) return;
-        provider = new ethers.providers.Web3Provider(window.ethereum);
+        provider = new ethers.providers.Web3Provider(window.ethereum, "any");
         const bal = await provider.getBalance(userAddress);
         const pls = parseFloat(ethers.utils.formatEther(bal));
-        connectStatus.innerHTML = `<span class="text-cyan-400">✅ Connected • ${userAddress.slice(0,6)}...${userAddress.slice(-4)}</span>`;
+        connectStatus.replaceChildren();
+        const connected = document.createElement("span");
+        connected.className = "text-cyan-400";
+        connected.textContent = `✅ Connected • ${userAddress.slice(0, 6)}...${userAddress.slice(-4)}`;
+        connectStatus.appendChild(connected);
         balanceDiv.textContent = `Balance: ${pls.toFixed(4)} PLS`;
         connectBtn.textContent = "Connected ✓";
         connectBtn.disabled = true;
         disconnectBtn.classList.remove('hidden');
+        refreshWithdrawalLabels();
       } catch (err) {
-        connectStatus.innerHTML = `<span class="text-red-500">Connection failed</span>`;
+        connectStatus.replaceChildren();
+        const failed = document.createElement("span");
+        failed.className = "text-red-500";
+        failed.textContent = "Connection failed";
+        connectStatus.appendChild(failed);
       }
     });
 
@@ -258,10 +270,67 @@
     });
 
     // === HELPERS ===
-    function cleanHex(str) {
-      if (!str) return "0x";
-      str = String(str).trim();
-      return str.startsWith("0x") || str.startsWith("0X") ? "0x" + str.slice(2) : "0x" + str;
+    const cleanHex = DepositSafety.cleanHex;
+
+    function refreshProvider() {
+      provider = new ethers.providers.Web3Provider(window.ethereum, "any");
+    }
+
+    async function walletIsPulseChain() {
+      if (!window.ethereum) return false;
+      const chainId = await window.ethereum.request({ method: "eth_chainId" });
+      return chainId === DepositSafety.PULSE_CHAIN_ID;
+    }
+
+    async function ensureOnPulseChain() {
+      if (await walletIsPulseChain()) return true;
+      const switched = await ensurePulseChainNetwork();
+      if (!switched) return false;
+      return walletIsPulseChain();
+    }
+
+    function refreshWithdrawalLabels() {
+      depositsData.forEach((deposit, index) => {
+        const el = document.getElementById(`withdraw-${index}`);
+        if (!el) return;
+        const credentials = deposit && deposit.withdrawal_credentials;
+        const info = DepositSafety.withdrawalDetails(credentials);
+        const label = DepositSafety.withdrawalLabel(credentials, userAddress);
+        el.className = "text-xs break-words mt-1 " + (label.tone === "warn" ? "text-amber-300" : "text-gray-400");
+        el.replaceChildren();
+        if (info.kind !== "execution") {
+          el.textContent = label.text;
+          return;
+        }
+        let address = info.address;
+        try { address = ethers.utils.getAddress(address); } catch (err) {}
+        const line = document.createElement("div");
+        line.className = "break-all";
+        line.textContent = "Withdrawals go to " + address;
+        el.appendChild(line);
+        if (!userAddress) return;
+        const note = document.createElement("div");
+        const same = userAddress.toLowerCase() === address.toLowerCase();
+        note.textContent = same ? "This is the connected wallet." : "This is not the connected wallet.";
+        el.appendChild(note);
+      });
+    }
+
+    function isDepositedPubkey(pubkey) {
+      return sessionDeposited.has(pubkey) || beaconConfirmed.has(pubkey) || recentLogDeposits.has(pubkey);
+    }
+
+    function isTxHash(value) {
+      return /^0x[0-9a-fA-F]{64}$/.test(value || "");
+    }
+
+    function showPending(pubkey, hash) {
+      if (hash) pendingTxs.set(pubkey, hash);
+      const note = hash || pendingTxs.get(pubkey) || "";
+      rowPubkeys.forEach((rowPk, index) => {
+        if (rowPk !== pubkey || rowStatuses[index] === "deposited") return;
+        setRow(index, "pending", note);
+      });
     }
 
     function normalizePubkey(value) {
@@ -353,11 +422,13 @@
       let ready = 0;
       let deposited = 0;
       let unchecked = 0;
+      let pending = 0;
       let checking = 0;
       for (const status of rowStatuses) {
         if (status === "ready") ready += 1;
         else if (status === "deposited") deposited += 1;
         else if (status === "unchecked") unchecked += 1;
+        else if (status === "pending") pending += 1;
         else checking += 1;
       }
       if (summaryOverride) {
@@ -372,7 +443,7 @@
         refreshRetryButtons();
         return;
       }
-      summaryDiv.textContent = `${ready} of ${total} ready · ${deposited} deposited · ${unchecked} not checked`;
+      summaryDiv.textContent = `${ready} of ${total} ready · ${deposited} deposited · ${unchecked} not checked` + (pending ? ` · ${pending} pending` : "");
       if (retryBtn) retryBtn.classList.toggle("hidden", unchecked === 0);
       refreshRetryButtons();
     }
@@ -389,12 +460,33 @@
       return rowStatuses.some((status) => status === "checking");
     }
 
+    function setPendingStatus(statusEl, hash) {
+      statusEl.replaceChildren();
+      const span = document.createElement("span");
+      span.className = "text-yellow-400";
+      if (isTxHash(hash)) {
+        span.textContent = "Waiting for confirmation. ";
+        const link = document.createElement("a");
+        link.href = `https://otter-pulsechain.g4mm4.io/tx/${hash}`;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "underline";
+        link.textContent = "View on explorer";
+        statusEl.append(span, link);
+      } else {
+        span.textContent = "Confirm the deposit in your wallet.";
+        statusEl.appendChild(span);
+      }
+    }
+
     function applyRowStatus(index, status) {
       const statusEl = document.getElementById(`status-${index}`);
       const btn = document.getElementById(`btn-${index}`);
       if (!statusEl || !btn) return;
+      const again = document.getElementById(`again-${index}`);
       const base = "px-10 py-4 rounded-2xl font-bold text-base whitespace-nowrap shrink-0";
       btn.disabled = true;
+      if (again) again.classList.add("hidden");
       if (status === "checking") {
         setStatusMessage(statusEl, "text-gray-400", "Checking…");
         btn.textContent = "Checking";
@@ -408,6 +500,18 @@
         btn.textContent = "Deposit with Wallet";
         btn.disabled = false;
         btn.className = base + " bg-gradient-to-r from-purple-600 via-cyan-500 to-cyan-400 hover:from-purple-700 hover:via-cyan-600 hover:to-cyan-500";
+      } else if (status === "pending") {
+        const hash = rowNotes[index] || "";
+        setPendingStatus(statusEl, hash);
+        if (isTxHash(hash)) {
+          btn.textContent = "Check again";
+          btn.disabled = false;
+          btn.className = base + " bg-zinc-800 text-cyan-300";
+          if (again) again.classList.remove("hidden");
+        } else {
+          btn.textContent = "Waiting";
+          btn.className = base + " bg-zinc-800 text-gray-400 cursor-wait";
+        }
       } else {
         setStatusMessage(statusEl, "text-amber-400", rowNotes[index] || "Could not verify. Deposit disabled.");
         btn.textContent = "Retry check";
@@ -436,11 +540,10 @@
 
     function publish(index, status, note, runId) {
       if (!isCurrent(runId)) return;
+      const current = rowStatuses[index];
+      if (current === "deposited") return;
+      if (current === "pending" && status !== "deposited" && status !== "pending") return;
       setRow(index, status, note);
-    }
-
-    function alreadyKnown(pubkey) {
-      return sessionDeposited.has(pubkey) || submittedPubkeys.has(pubkey) || beaconConfirmed.has(pubkey) || recentLogDeposits.has(pubkey);
     }
 
     function combineBeaconVotes(present, absent) {
@@ -465,6 +568,7 @@
     function onRowButton(index) {
       if (rowStatuses[index] === "ready") window.makeDeposit(index);
       else if (rowStatuses[index] === "unchecked") retryIndexes([index]);
+      else if (rowStatuses[index] === "pending") void checkPendingDeposit(index);
     }
 
     // === VALIDATOR DISPLAY ===
@@ -474,9 +578,11 @@
 
     function releaseSubmitted(pubkey) {
       submittedPubkeys.delete(pubkey);
+      pendingTxs.delete(pubkey);
       rowPubkeys.forEach((rowPk, index) => {
-        if (rowPk !== pubkey || rowStatuses[index] !== "deposited") return;
-        if (sessionDeposited.has(pubkey) || beaconConfirmed.has(pubkey) || recentLogDeposits.has(pubkey)) return;
+        if (rowPk !== pubkey) return;
+        if (rowStatuses[index] !== "deposited" && rowStatuses[index] !== "pending") return;
+        if (isDepositedPubkey(pubkey)) return;
         setRow(index, "ready", "");
       });
     }
@@ -530,9 +636,20 @@
         const shown = pubkey || raw;
         pkEl.textContent = shown.length > 46 ? `${shown.slice(0, 22)}...${shown.slice(-22)}` : shown;
 
+        const withdrawEl = document.createElement("div");
+        withdrawEl.id = `withdraw-${index}`;
+        withdrawEl.className = "text-xs text-gray-400 break-all mt-1";
+
         const statusEl = document.createElement("div");
         statusEl.id = `status-${index}`;
         statusEl.className = "text-sm mt-3 font-medium break-words";
+
+        const againBtn = document.createElement("button");
+        againBtn.id = `again-${index}`;
+        againBtn.type = "button";
+        againBtn.className = "hidden mt-2 text-xs text-amber-300 hover:text-amber-200 underline text-left";
+        againBtn.textContent = "Deposit again";
+        againBtn.addEventListener("click", () => { void depositAgain(index); });
 
         const btn = document.createElement("button");
         btn.id = `btn-${index}`;
@@ -540,11 +657,12 @@
         btn.addEventListener("click", () => onRowButton(index));
 
         top.append(badge, checkBtn);
-        left.append(top, pkEl, statusEl);
+        left.append(top, pkEl, withdrawEl, statusEl, againBtn);
         div.append(left, btn);
         validatorListDiv.appendChild(div);
         applyRowStatus(index, "checking");
       });
+      refreshWithdrawalLabels();
       renderSummary();
       void resolveIndexes(deposits, deposits.map((_, index) => index), run.runId, run.signal);
     }
@@ -857,11 +975,15 @@
             publish(index, "unchecked", "This pubkey could not be checked.", runId);
             return;
           }
-          if (alreadyKnown(pubkey)) {
+          if (isDepositedPubkey(pubkey)) {
+            pendingTxs.delete(pubkey);
+            submittedPubkeys.delete(pubkey);
             publish(index, "deposited", "", runId);
             return;
           }
-          pending.push({ index, pubkey });
+          const held = submittedPubkeys.has(pubkey) || pendingTxs.has(pubkey);
+          if (held) publish(index, "pending", pendingTxs.get(pubkey) || "", runId);
+          pending.push({ index, pubkey, held });
         });
         if (!isCurrent(runId)) return;
         if (!pending.length) {
@@ -884,7 +1006,11 @@
               if (verdicts.get(pubkey) !== "present") return;
               beaconConfirmed.add(pubkey);
               pending.forEach((item) => {
-                if (item.pubkey === pubkey && rowStatuses[item.index] === "checking") {
+                if (item.pubkey !== pubkey) return;
+                const status = rowStatuses[item.index];
+                if (status === "checking" || status === "pending") {
+                  pendingTxs.delete(pubkey);
+                  submittedPubkeys.delete(pubkey);
                   publish(item.index, "deposited", "", runId);
                 }
               });
@@ -902,11 +1028,21 @@
         summaryOverride = null;
         pending.forEach((item) => {
           if (!isCurrent(runId)) return;
-          if (alreadyKnown(item.pubkey)) {
-            if (rowStatuses[item.index] === "checking") publish(item.index, "deposited", "", runId);
+          const decision = classified.get(item.pubkey) || { status: "unchecked", note: "Beacon check failed. Deposit disabled." };
+          if (isDepositedPubkey(item.pubkey) || decision.status === "deposited") {
+            pendingTxs.delete(item.pubkey);
+            submittedPubkeys.delete(item.pubkey);
+            publish(item.index, "deposited", "", runId);
             return;
           }
-          const decision = classified.get(item.pubkey) || { status: "unchecked", note: "Beacon check failed. Deposit disabled." };
+          if (item.held || submittedPubkeys.has(item.pubkey) || pendingTxs.has(item.pubkey)) {
+            publish(item.index, "pending", pendingTxs.get(item.pubkey) || "", runId);
+            return;
+          }
+          if (decision.status === "ready" && !DepositSafety.depositIsSendable(deposits[item.index])) {
+            publish(item.index, "unchecked", "Deposit data is incomplete. Deposit disabled.", runId);
+            return;
+          }
           publish(item.index, decision.status, decision.note, runId);
         });
         if (!isCurrent(runId)) return;
@@ -933,6 +1069,22 @@
     };
 
     // === ROBUST TX CONFIRMATION (multi-RPC fallback) ===
+    function executionProvider(rpcUrl) {
+      return new ethers.providers.JsonRpcProvider(rpcUrl, { name: "pulsechain", chainId: 369 });
+    }
+
+    async function findReceipt(txHash) {
+      for (const rpcUrl of EXECUTION_RPCS) {
+        try {
+          const receipt = await executionProvider(rpcUrl).getTransactionReceipt(txHash);
+          if (receipt && receipt.blockNumber != null) return receipt;
+        } catch (e) {
+          continue;
+        }
+      }
+      return null;
+    }
+
     async function waitForTransactionConfirmation(txHash, maxWaitMs = 300000) {
       const startTime = Date.now();
       const pollInterval = 3000; // poll every 3s
@@ -940,8 +1092,7 @@
       while (Date.now() - startTime < maxWaitMs) {
         for (const rpcUrl of EXECUTION_RPCS) {
           try {
-            const tempProvider = new ethers.providers.JsonRpcProvider(rpcUrl);
-            const receipt = await tempProvider.getTransactionReceipt(txHash);
+            const receipt = await executionProvider(rpcUrl).getTransactionReceipt(txHash);
             if (receipt && receipt.blockNumber != null) {
               if (receipt.status === 1) {
                 console.log(`[Confirmation] Success via ${rpcUrl}`);
@@ -962,6 +1113,80 @@
       return { success: false, receipt: null };
     }
 
+    function markDeposited(pubkey) {
+      sessionDeposited.add(pubkey);
+      submittedPubkeys.delete(pubkey);
+      pendingTxs.delete(pubkey);
+      rowPubkeys.forEach((rowPk, index) => {
+        if (rowPk !== pubkey) return;
+        rowStatuses[index] = "deposited";
+        rowNotes[index] = "";
+        const statusDiv = document.getElementById(`status-${index}`);
+        const btn = document.getElementById(`btn-${index}`);
+        const again = document.getElementById(`again-${index}`);
+        if (statusDiv) setStatusMessage(statusDiv, "text-cyan-400", "✅ Deposit confirmed!");
+        if (btn) {
+          btn.textContent = "Deposited ✓";
+          btn.className = "px-10 py-4 rounded-2xl font-bold text-base whitespace-nowrap shrink-0 bg-zinc-800 cursor-not-allowed";
+          btn.disabled = true;
+        }
+        if (again) again.classList.add("hidden");
+      });
+      renderSummary();
+    }
+
+    async function checkPendingDeposit(index) {
+      const pubkey = rowPubkeys[index];
+      const hash = pendingTxs.get(pubkey) || rowNotes[index] || "";
+      if (rowStatuses[index] !== "pending" || !isTxHash(hash)) return;
+      const btn = document.getElementById(`btn-${index}`);
+      if (btn) btn.disabled = true;
+      const receipt = await findReceipt(hash);
+      if (rowPubkeys[index] !== pubkey || rowStatuses[index] !== "pending") return;
+      if (receipt && receipt.status === 1) {
+        markDeposited(pubkey);
+        return;
+      }
+      if (receipt) {
+        releaseSubmitted(pubkey);
+        showDepositFailure(document.getElementById(`status-${index}`), document.getElementById(`btn-${index}`), "Transaction reverted");
+        alert("The transaction reverted. No second deposit was sent.");
+        return;
+      }
+      if (btn) btn.disabled = false;
+      const statusDiv = document.getElementById(`status-${index}`);
+      if (statusDiv) setPendingStatus(statusDiv, hash);
+    }
+
+    async function depositAgain(index) {
+      if (activeDepositIndex !== null) return;
+      const pubkey = rowPubkeys[index];
+      if (rowStatuses[index] !== "pending" || !pubkey) return;
+      const hash = pendingTxs.get(pubkey) || "";
+      if (isTxHash(hash)) {
+        const receipt = await findReceipt(hash);
+        if (rowPubkeys[index] !== pubkey || rowStatuses[index] !== "pending") return;
+        if (receipt && receipt.status === 1) {
+          markDeposited(pubkey);
+          alert("The first transaction is already confirmed. A second deposit was not sent.");
+          return;
+        }
+      }
+      if (!confirm("The first transaction may still confirm. A second deposit sends another 32,000,000 PLS. Continue only if the first transaction failed or was dropped.")) return;
+      if (rowPubkeys[index] !== pubkey || rowStatuses[index] !== "pending") return;
+      if (isTxHash(hash)) {
+        const receipt = await findReceipt(hash);
+        if (rowPubkeys[index] !== pubkey || rowStatuses[index] !== "pending") return;
+        if (receipt && receipt.status === 1) {
+          markDeposited(pubkey);
+          alert("The first transaction is already confirmed. A second deposit was not sent.");
+          return;
+        }
+      }
+      releaseSubmitted(pubkey);
+      await window.makeDeposit(index, hash);
+    }
+
     function showDepositFailure(statusDiv, btn, message) {
       if (!statusDiv || !btn) return;
       setStatusMessage(statusDiv, "text-red-500", message);
@@ -969,7 +1194,9 @@
     }
 
     // === DEPOSIT FUNCTION ===
-    window.makeDeposit = async function(index) {
+    // priorHash is set when the user explicitly retries a deposit that was already broadcast.
+    window.makeDeposit = async function(index, priorHash) {
+      if (activeDepositIndex !== null) return;
       if (rowStatuses[index] !== "ready") return;
       if (!userAddress) return alert("Please connect a wallet first");
       const deposit = depositsData[index];
@@ -980,23 +1207,39 @@
       const generation = listGeneration;
       const normalized = pubkeyFromDeposit(deposit);
       if (!normalized || rowPubkeys[index] !== normalized) return;
+      if (!DepositSafety.depositIsSendable(deposit)) {
+        setRow(index, "unchecked", "Deposit data is incomplete. Deposit disabled.");
+        return;
+      }
 
       const pubkey = cleanHex(deposit.pubkey || deposit.public_key || "");
       const withdrawalCredentials = cleanHex(deposit.withdrawal_credentials || "");
       const signature = cleanHex(deposit.signature || "");
-      const depositDataRoot = cleanHex(deposit.deposit_data_root || deposit.deposit_message_root || "");
+      const depositDataRoot = cleanHex(deposit.deposit_data_root || "");
+      const minimumPls = Number(DepositSafety.DEPOSIT_VALUE_PLS) + 0.01;
 
-      let phase = "balance";
+      activeDepositIndex = index;
+      let phase = "chain";
       let markedSubmitted = false;
+      let broadcastHash = "";
       try {
+        if (!(await ensureOnPulseChain())) {
+          alert("Switch your wallet to PulseChain (chain ID 369) before depositing.");
+          return;
+        }
+        if (!sameDepositRow(generation, index, normalized) || rowStatuses[index] !== "ready") return;
+        refreshProvider();
+
+        phase = "balance";
         const balance = await provider.getBalance(userAddress);
         if (!sameDepositRow(generation, index, normalized) || rowStatuses[index] !== "ready") return;
         const plsBalance = parseFloat(ethers.utils.formatEther(balance));
-        if (plsBalance < 32000000.01) {
+        if (plsBalance < minimumPls) {
           return alert(`Not enough PLS!\n\nYou have ${plsBalance.toFixed(4)} PLS\nNeed at least 32,000,000.01 PLS`);
         }
 
-        if (!confirm(`Deposit 32,000,000 PLS for Validator #${index + 1}?`)) return;
+        const withdrawalLine = DepositSafety.withdrawalLabel(deposit.withdrawal_credentials || "", userAddress).text;
+        if (!confirm(`Deposit 32,000,000 PLS for Validator #${index + 1}?\n\n${withdrawalLine}`)) return;
         if (!sameDepositRow(generation, index, normalized) || rowStatuses[index] !== "ready") return;
 
         btn.disabled = true;
@@ -1017,10 +1260,27 @@
         }
 
         phase = "send";
+        if (!(await ensureOnPulseChain())) {
+          setRow(index, "ready", "");
+          alert("Switch your wallet to PulseChain (chain ID 369). The deposit was not sent.");
+          return;
+        }
+        if (!sameDepositRow(generation, index, normalized) || rowStatuses[index] !== "ready") return;
+        if (isTxHash(priorHash)) {
+          const prior = await findReceipt(priorHash);
+          if (prior && prior.status === 1) {
+            markDeposited(normalized);
+            alert("The first transaction is already confirmed. A second deposit was not sent.");
+            return;
+          }
+        }
+        if (!sameDepositRow(generation, index, normalized) || rowStatuses[index] !== "ready") return;
+        refreshProvider();
+
         submittedPubkeys.add(normalized);
         markedSubmitted = true;
         depositAbort = null;
-        setStatusMessage(statusDiv, "text-yellow-400", "Sending transaction...");
+        showPending(normalized, "");
 
         const signer = provider.getSigner();
         const contract = new ethers.Contract(
@@ -1029,69 +1289,62 @@
           signer
         );
 
+        // The wallet prices the transaction. A fixed cap below the base fee never gets mined.
         const tx = await contract.deposit(pubkey, withdrawalCredentials, signature, depositDataRoot, {
-          value: ethers.utils.parseEther("32000000"),
-          gasLimit: 250000,
-          maxFeePerGas: ethers.utils.parseUnits("0.02", "gwei"),
-          maxPriorityFeePerGas: ethers.utils.parseUnits("0.005", "gwei")
+          value: ethers.utils.parseEther(DepositSafety.DEPOSIT_VALUE_PLS),
+          gasLimit: 250000
         });
 
-        if (sameDepositRow(generation, index, normalized)) {
-          statusDiv.replaceChildren();
-          const pending = document.createElement("span");
-          pending.textContent = "⏳ ";
-          const link = document.createElement("a");
-          link.href = `https://otter-pulsechain.g4mm4.io/tx/${tx.hash}`;
-          link.target = "_blank";
-          link.rel = "noopener";
-          link.className = "underline";
-          link.textContent = "View on explorer";
-          statusDiv.append(pending, link);
-        }
+        broadcastHash = tx.hash;
+        showPending(normalized, tx.hash);
 
-        // Primary wait (fast if wallet RPC is healthy) + multi-RPC fallback
         let confirmationResult;
         try {
           await tx.wait(1);
-          confirmationResult = { success: true };
+          confirmationResult = { success: true, receipt: { status: 1 } };
         } catch (waitErr) {
           console.warn("Primary tx.wait() failed — falling back to multi-RPC polling...", waitErr);
           confirmationResult = await waitForTransactionConfirmation(tx.hash);
         }
 
         if (confirmationResult.success) {
-          sessionDeposited.add(normalized);
-          submittedPubkeys.delete(normalized);
           markedSubmitted = false;
-          if (!sameDepositRow(generation, index, normalized)) return;
-          rowStatuses[index] = "deposited";
-          rowNotes[index] = "";
-          renderSummary();
-          setStatusMessage(statusDiv, "text-cyan-400", "✅ Deposit confirmed!");
-          btn.textContent = "Deposited ✓";
-          btn.className = "px-10 py-4 rounded-2xl font-bold text-base whitespace-nowrap shrink-0 bg-zinc-800 cursor-not-allowed";
-          btn.disabled = true;
-        } else if (sameDepositRow(generation, index, normalized)) {
+          markDeposited(normalized);
+        } else if (confirmationResult.receipt) {
           releaseSubmitted(normalized);
           markedSubmitted = false;
-          showDepositFailure(statusDiv, btn, "Transaction failed or not yet confirmed");
-          alert("Transaction may have failed, been replaced, or is still pending. Please check the explorer link above.");
+          showDepositFailure(document.getElementById(`status-${index}`), document.getElementById(`btn-${index}`), "Transaction reverted");
+          alert("The transaction reverted. No second deposit was sent.");
         } else {
-          releaseSubmitted(normalized);
           markedSubmitted = false;
+          showPending(normalized, broadcastHash);
+          alert("The transaction is not confirmed yet. This validator stays locked so a second deposit is not sent by accident. Use Check again, or Deposit again only if this transaction was dropped.");
         }
       } catch (err) {
         if (isAbortError(err)) {
+          if (broadcastHash) {
+            showPending(normalized, broadcastHash);
+            return;
+          }
           if (markedSubmitted) releaseSubmitted(normalized);
           return;
         }
         console.error(err);
+        if (broadcastHash) {
+          showPending(normalized, broadcastHash);
+          return;
+        }
         if (markedSubmitted) {
           releaseSubmitted(normalized);
           markedSubmitted = false;
         }
         if (!sameDepositRow(generation, index, normalized)) return;
 
+        if (phase === "chain") {
+          btn.disabled = false;
+          alert("Could not check the wallet network. Switch to PulseChain and try again.");
+          return;
+        }
         if (phase === "balance") {
           btn.disabled = false;
           alert("Could not read the wallet balance. Check the connection and try again.");
@@ -1113,8 +1366,10 @@
           msg = "Gas estimation / price error";
         }
 
-        showDepositFailure(statusDiv, btn, msg);
+        showDepositFailure(document.getElementById(`status-${index}`), document.getElementById(`btn-${index}`), msg);
         alert(`${msg}. Check your wallet and try again.`);
+      } finally {
+        if (activeDepositIndex === index) activeDepositIndex = null;
       }
     };
   </script>

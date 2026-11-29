@@ -1,4 +1,5 @@
 #!/bin/bash
+cd "$(dirname "$0")"
 
 echo "===================================================="
 echo "   PulseChain Validator Staking Launchpad"
@@ -17,10 +18,10 @@ echo ""
 # Try Python commands in order
 if command -v python3 >/dev/null 2>&1; then
     echo "Using Python 3..."
-    python3 -m http.server 5500 --directory .
+    python3 -m http.server 5500 --bind 127.0.0.1 --directory .
 elif command -v python >/dev/null 2>&1; then
     echo "Using Python..."
-    python -m http.server 5500 --directory .
+    python -m http.server 5500 --bind 127.0.0.1 --directory .
 else
     echo "❌ Python not found."
     echo ""
