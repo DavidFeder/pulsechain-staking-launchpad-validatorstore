@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-11-29
+
+### Changed
+- Stake checks use the official beacon at `rpc-beacon.pulsechain.com`. The execution RPC is not a beacon, so it is not used for validator lookups.
+- The wallet network, receipt checks, and deposit history use `rpc.pulsechain.com` first, with PublicNode as the fallback.
+- Transaction and validator links open Otterscan at `otter.pulsechain.com`, which reads the same official PulseChain endpoints.
+
+### Removed
+- `rpc.gigatheminter.com` no longer answers, so it is not used as a fallback.
+
 ## [1.2.4] - 2026-11-29
 
 ### Fixed
@@ -53,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - False "Transaction failed" status shown in UI even when deposits succeeded on-chain (caused by unreliable receipt polling from the wallet-connected RPC).
 
 ### Added
-- Robust multi-RPC fallback polling for transaction receipts using all configured PulseChain endpoints (including g4mm4).
+- Robust multi-RPC fallback polling for transaction receipts using all configured PulseChain endpoints.
 - Specific error classification in the deposit catch block (user rejected, insufficient funds, gas errors, etc.).
 
 ### Changed
@@ -65,7 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `CHANGELOG.md` following the Keep a Changelog format.
 - Visible application version in the UI footer.
-- RPC status indicator in the header (shows which RPC endpoint is currently being used, e.g. "Connected via g4mm4").
+- RPC status indicator in the header (shows which endpoint is currently being used).
 - Automatic update of the RPC indicator when the app falls back to a different endpoint.
 
 ### Changed
@@ -79,11 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.1] - 2026-03-??
 
 ### Added
-- Multiple PulseChain RPC endpoints with automatic fallback for improved reliability:
-  - g4mm4.io (primary)
-  - PublicNode
-  - pulsechain.com
-  - GigaTheminter
+- Multiple PulseChain RPC endpoints with automatic fallback for improved reliability, including PublicNode and pulsechain.com.
 - Beacon chain status checks now use fallback logic.
 
 ### Changed
@@ -103,7 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for Internet Money Wallet and MetaMask.
 - Completely local operation (no data uploaded to servers).
 
-[Unreleased]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.4...HEAD
+[Unreleased]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.5...HEAD
+[1.2.5]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/DavidFeder/pulsechain-staking-launchpad-validatorstore/compare/v1.2.1...v1.2.2
